@@ -1,6 +1,4 @@
-// !addemote <search> [source] — search an emote site, pick one via reactions, upload it as a guild emoji.
-// Quick-and-dirty plugin; refactor later.
-import type { Message } from '@fluxerjs/core';
+// !addemote <search> [source]: search an emote site, pick one from a menu, upload it as a guild emoji.
 import sharp from 'sharp';
 import type { BotAPI, Command, CommandContext, Logger, PluginFactory } from 'bitbot';
 
@@ -10,15 +8,9 @@ let log: Logger;
 
 type Emote = { id: string; name: string; animated: boolean; owner: string; url: string; width: number; height: number };
 
-const PREV = '◀️';
-const NEXT = '▶️';
-const NUMBERS = ['1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣'];
 const ADD = '✅';
 const SPLIT = '✂️';
 const RENAME = '✏️';
-const CANCEL = '❌';
-const PAGE_SIZE = NUMBERS.length;
-const IDLE_TIMEOUT_MS = 2 * 60 * 1000; // menu closes after this long without input
 
 // Fluxer's built-in emoji limits. An instance publishes only the rules that differ from its defaults (and a
 // hash naming the defaults it uses), so these are the fallback. Sources in fluxerapp/fluxer:
@@ -38,9 +30,6 @@ async function maxEmojiBytes(ctx: CommandContext, guildFeatures: readonly string
   }
   return bot.resolveLimit(limits, 'emoji_max_size', EMOJI_MAX_SIZE, guildFeatures);
 }
-
-// Gateway emoji names may drop the variation selector (U+FE0F); compare without it.
-const same = (a: string | null | undefined, b: string) => (a ?? '').replace(/\uFE0F/g, '') === b.replace(/\uFE0F/g, '');
 
 // ---- 7TV ----------------------------------------------------------------------------------------
 
@@ -151,26 +140,23 @@ type Prepared = { emote: Emote; parts: Buffer[]; baseName: string };
 const partNames = (p: Prepared) =>
   p.parts.map((_, i) => emojiName(p.baseName, p.parts.length > 1 ? `_${i + 1}` : ''));
 
-function listEmbeds(results: Emote[], page: number, query: string, source: string) {
-  const pages = Math.ceil(results.length / PAGE_SIZE);
-  const embeds = results.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map((e, i) =>
+function listPage(entries: { item: Emote; emoji: string }[], page: number, pages: number, query: string, source: string) {
+  const embeds = entries.map(({ item: e, emoji }) =>
     new bot.fluxer.EmbedBuilder()
-      .setTitle(`${NUMBERS[i]} ${e.name}${e.animated ? ' (animated)' : ''}`)
+      .setTitle(`${emoji} ${e.name}${e.animated ? ' (animated)' : ''}`)
       .setURL(emotePageUrl(e))
       .setDescription(`by ${e.owner} · ${e.width}×${e.height}${splitCount(e) > 1 ? ` · splittable ×${splitCount(e)}` : ''}`)
       .setThumbnail(emoteImageUrl(e)),
   );
-  embeds.at(-1)?.setFooter({
-    text: `${source} · "${query}" · page ${page + 1}/${pages} · pick ${NUMBERS[0]}–${NUMBERS[PAGE_SIZE - 1]}, ${PREV} ${NEXT} browse, ${CANCEL} cancel`,
-  });
-  return embeds;
+  embeds.at(-1)?.setFooter({ text: `${source} · "${query}" · page ${page + 1}/${pages}` });
+  return { embeds };
 }
 
 function splitChoiceEmbed(e: Emote) {
   return new bot.fluxer.EmbedBuilder()
     .setTitle(e.name)
     .setURL(emotePageUrl(e))
-    .setDescription(`${e.width}×${e.height} — wide emote.\n${ADD} keep as one   ${SPLIT} split into ${splitCount(e)}   ${CANCEL} cancel`)
+    .setDescription(`${e.width}×${e.height}: a wide emote. Keep it as one emoji, or split it into ${splitCount(e)}?`)
     .setImage(emoteImageUrl(e));
 }
 
@@ -188,8 +174,7 @@ function previewEmbed(p: Prepared, maxBytes: number) {
         '',
         `Limit ${Math.round(maxBytes / 1024)} KiB per emoji · ${p.emote.animated ? 'animated' : 'static'}`,
       ].join('\n'),
-    )
-    .setFooter({ text: `${ADD} add   ${RENAME} rename   ${CANCEL} cancel` });
+    );
 }
 
 /** Download, optionally split, and compress to the instance's limit. */
@@ -225,16 +210,13 @@ async function upload(ctx: CommandContext, p: Prepared): Promise<string> {
   return created.join('\n');
 }
 
-async function setReactions(menu: Message, emojis: string[]) {
-  await menu.removeAllReactions().catch(() => {});
-  for (const emoji of emojis) await menu.react(emoji);
-}
+const VALID_NAME = /^[A-Za-z0-9_]{2,32}$/;
 
 const addemote: Command = {
   name: 'addemote',
   description: 'Search 7TV for an emote and add it to this guild.',
   usage: '<search> [source]',
-  botPermissions: ['EmbedLinks', 'AddReactions', 'ManageMessages', 'CreateExpressions'],
+  botPermissions: ['EmbedLinks', 'AddReactions', 'CreateExpressions'],
   userPermissions: ['CreateExpressions'],
   run: async (ctx) => {
     const [query, sourceName = '7tv'] = ctx.args;
@@ -247,136 +229,52 @@ const addemote: Command = {
     const results = await source(query);
     if (results.length === 0) return ctx.reply(`No emotes found for "${query}".`);
 
-    const client = ctx.client;
-    const pages = Math.ceil(results.length / PAGE_SIZE);
-    let page = 0;
-    // Menu steps: browse the list -> (wide emotes) keep/split -> preview (rename) -> upload
-    let step: 'list' | 'split' | 'preview' | 'rename' = 'list';
-    let picked: Emote | null = null;
-    let prepared: Prepared | null = null;
-    let maxBytes = 0;
-    let busy = false;
+    // list -> (wide emotes) keep/split -> preview, with rename -> upload
+    const menu = ctx.menu();
+    const emote = await menu.choose(results, { page: (entries, page, pages) => listPage(entries, page, pages, query, sourceName) });
+    if (emote === null) return;
 
-    const menu = await ctx.reply({ embeds: listEmbeds(results, page, query, sourceName) });
-    await setReactions(menu, [PREV, NEXT, ...NUMBERS, CANCEL]);
-
-    // Raw events instead of ReactionCollector: the collector ignores the same user pressing the
-    // same emoji twice, which breaks paging.
-    let idle: NodeJS.Timeout;
-    const stopListening = () => {
-      ctx.signal.removeEventListener('abort', onAbort); // the signal outlives this menu
-      client.off(bot.fluxer.Events.MessageReactionAdd, onReaction);
-      client.off(bot.fluxer.Events.MessageReactionAddMany, onReactionMany);
-      client.off(bot.fluxer.Events.MessageCreate, onMessage);
-      clearTimeout(idle);
-    };
-    const close = async (content: string) => {
-      stopListening();
-      await menu.removeAllReactions().catch(() => {});
-      await menu.edit({ content, embeds: [] }).catch(() => {});
-    };
-    // Why: "the bot is shutting down", or "the plugin was stopped" (an admin stopped it while the bot runs).
-    const onAbort = () => void close(`Closed: ${(ctx.signal.reason as Error | undefined)?.message ?? 'the plugin was stopped'}.`);
-    const resetIdle = () => {
-      clearTimeout(idle);
-      idle = setTimeout(() => close('Timed out.'), IDLE_TIMEOUT_MS);
-    };
-
-    const showPreview = async (emote: Emote, doSplit: boolean) => {
-      await menu.removeAllReactions().catch(() => {});
-      await menu.edit({ content: `Preparing **${emote.name}**…`, embeds: [] });
-      try {
-        ({ prepared, maxBytes } = await prepare(ctx, emote, doSplit));
-      } catch (error) {
-        log.error('prepare failed', error, { emote: emote.id });
-        return close(`Couldn't prepare **${emote.name}**: ${(error as Error).message}`);
-      }
-      step = 'preview';
-      await menu.edit({ content: '', embeds: [previewEmbed(prepared!, maxBytes)] });
-      await setReactions(menu, [ADD, RENAME, CANCEL]);
-    };
-
-    const add = async (p: Prepared) => {
-      stopListening();
-      await menu.removeAllReactions().catch(() => {});
-      await menu.edit({ content: `Adding **${p.baseName}**…`, embeds: [] });
-      try {
-        await menu.edit({ content: `Added:\n${await upload(ctx, p)}`, embeds: [] });
-      } catch (error) {
-        log.error('upload failed', error, { emote: p.emote.id });
-        await menu.edit({ content: `Failed to add **${p.baseName}**: ${(error as Error).message}`, embeds: [] });
-      }
-    };
-
-    async function onReaction(payload: { messageId: string; userId: string; emoji: { name: string | null } }) {
-      if (payload.messageId !== menu.id || payload.userId !== ctx.user.id) return;
-      const emoji = payload.emoji.name;
-      menu.removeReaction(emoji ?? '', payload.userId).catch(() => {}); // lets the same button be pressed again
-      if (busy) return;
-      busy = true;
-      resetIdle();
-      try {
-        if (same(emoji, CANCEL)) return void (await close('Cancelled.'));
-
-        if (step === 'list') {
-          if (same(emoji, PREV) || same(emoji, NEXT)) {
-            page = (page + (same(emoji, NEXT) ? 1 : -1) + pages) % pages;
-            await menu.edit({ embeds: listEmbeds(results, page, query, sourceName) });
-            return;
-          }
-          const slot = NUMBERS.findIndex((n) => same(emoji, n));
-          const emote = slot >= 0 ? results[page * PAGE_SIZE + slot] : undefined;
-          if (!emote) return;
-          if (splitCount(emote) > 1) {
-            picked = emote;
-            step = 'split';
-            await menu.edit({ embeds: [splitChoiceEmbed(emote)] });
-            await setReactions(menu, [ADD, SPLIT, CANCEL]);
-          } else {
-            await showPreview(emote, false);
-          }
-        } else if (step === 'split' && picked) {
-          if (same(emoji, ADD) || same(emoji, SPLIT)) await showPreview(picked, same(emoji, SPLIT));
-        } else if (step === 'preview' && prepared) {
-          if (same(emoji, ADD)) await add(prepared);
-          else if (same(emoji, RENAME)) {
-            step = 'rename';
-            await menu.edit({ content: 'Type the new name in this channel (letters, numbers, underscores; 2–32 characters).' });
-          }
-        }
-      } finally {
-        busy = false;
-      }
+    let doSplit = false;
+    if (splitCount(emote) > 1) {
+      const how = await menu.buttons({ embeds: [splitChoiceEmbed(emote)] }, [
+        { emoji: ADD, label: 'keep as one', value: 'whole' },
+        { emoji: SPLIT, label: `split into ${splitCount(emote)}`, value: 'split' },
+      ]);
+      if (how === null) return;
+      doSplit = how === 'split';
     }
 
-    // Rename: the author's next message in this channel is the new name.
-    async function onMessage(reply: Message) {
-      if (step !== 'rename' || !prepared) return;
-      if (reply.channelId !== ctx.channelId || reply.author.id !== ctx.user.id) return;
-      resetIdle();
-      const raw = reply.content.trim();
-      if (raw.startsWith(ctx.prefix)) return; // a command, not a name
-      reply.delete().catch(() => {}); // keep the channel tidy; needs Manage messages
-      if (!/^[A-Za-z0-9_]{2,32}$/.test(raw)) {
-        await menu.edit({ content: `"${raw}" isn't a valid name. Use letters, numbers and underscores, 2–32 characters. Try again:` });
-        return;
-      }
-      prepared.baseName = raw;
-      step = 'preview';
-      await menu.edit({ content: '', embeds: [previewEmbed(prepared, maxBytes)] });
+    await menu.status(`Preparing **${emote.name}**…`);
+    let prepared: Prepared;
+    let maxBytes: number;
+    try {
+      ({ prepared, maxBytes } = await prepare(ctx, emote, doSplit));
+    } catch (error) {
+      log.error('prepare failed', error, { emote: emote.id });
+      return menu.done(`Couldn't prepare **${emote.name}**: ${(error as Error).message}`);
     }
 
-    // The gateway may batch rapid reactions into one ADD_MANY event.
-    const onReactionMany = (payload: { messageId: string; reactions: { userId: string; emoji: { name: string | null } }[] }) => {
-      for (const r of payload.reactions) onReaction({ messageId: payload.messageId, userId: r.userId, emoji: r.emoji });
-    };
+    while (true) {
+      const action = await menu.buttons({ embeds: [previewEmbed(prepared, maxBytes)] }, [
+        { emoji: ADD, label: 'add', value: 'add' },
+        { emoji: RENAME, label: 'rename', value: 'rename' },
+      ]);
+      if (action === null) return;
+      if (action === 'add') break;
+      const name = await menu.ask("The emote's new name? Letters, numbers and underscores, 2–32 characters.", {
+        validate: (t) => (VALID_NAME.test(t) ? undefined : `"${t}" isn't a valid name.`),
+      });
+      if (name === null) return;
+      prepared.baseName = name;
+    }
 
-    client.on(bot.fluxer.Events.MessageReactionAdd, onReaction);
-    client.on(bot.fluxer.Events.MessageReactionAddMany, onReactionMany);
-    client.on(bot.fluxer.Events.MessageCreate, onMessage);
-    // The bot or this plugin is stopping: close the menu rather than leave it looking usable.
-    ctx.signal.addEventListener('abort', onAbort, { once: true });
-    resetIdle();
+    await menu.status(`Adding **${prepared.baseName}**…`);
+    try {
+      await menu.done(`Added:\n${await upload(ctx, prepared)}`);
+    } catch (error) {
+      log.error('upload failed', error, { emote: prepared.emote.id });
+      await menu.done(`Failed to add **${prepared.baseName}**: ${(error as Error).message}`);
+    }
   },
 };
 
