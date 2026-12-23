@@ -6,6 +6,7 @@ Plugins for [bitbot](https://github.com/bitrot-cafe/bitbot), the bitrot.cafe Flu
 |---|---|
 | [`addemote`](addemote/) | `!addemote <search>`: search 7TV and add emotes to the server, with compression, splitting for wide emotes, a preview and renaming. |
 | [`access-sync`](access-sync/README.md) | Disables and re-enables Nextcloud accounts as people gain or lose the Central guild's access role. |
+| [`dles`](dles/README.md) | Records the daily -dle score posts, posts yesterday's rankings every morning, keeps running stats. |
 | [`whoami`](whoami/) | `!whoami [@user]`: identity, bot roles and staff status, roles and notable permissions. Also the example plugin. |
 
 ## Installing
