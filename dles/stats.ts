@@ -65,7 +65,7 @@ export function ranking(recs: Rec[], game: string, puzzle: number): Placed[] {
 
 export type PlayerStats = { userId: string; days: number; average: number; best: { score: number; puzzle: number }; won: number };
 
-/** Per player, for one game: days played, average, best day (the earliest of a tie), days won. */
+/** Per player, for one game: days played, average, best day (the earliest of a tie), days on top. */
 export function playerStats(recs: Rec[], game: string): PlayerStats[] {
   const cmp = better(game);
   const mine = recs.filter((r) => r.game === game);

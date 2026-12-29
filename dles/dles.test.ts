@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { labelOf, parse, puzzleArg, showPuzzle, showScore } from './games.js';
 import { lineups } from './lineup.js';
-import { categoryBest, type Orbs, readLineup, seriesStats, shortDate } from './orbs.js';
+import { categoryBest, isWin, type Orbs, readLineup, seriesStats, shortDate, winStreak } from './orbs.js';
 import { dateIn, dayBefore, playerStats, puzzlesOn, ranking, recordKey, toRecs, type Rec } from './stats.js';
 
 const EXAMPLE = `Krillion #160 🦐
@@ -187,4 +187,17 @@ test('lineups: asked once per day and kept; a failure is told once and not retri
   assert.deepEqual(asked, ['2026-12-20', '2026-12-21', '2026-12-22']);
   assert.equal(warnings.length, 1);
   assert.deepEqual([...(await get.all([20261220, 20261221])).keys()], [20261220]);
+});
+
+test('orbs: 6 win the day; the streak ends at a loss, a missed day, or not playing', () => {
+  const won = o([3, 0], [3, 1], [0, 3], [0, 3]);
+  const lost = o([3, 0], [2, 3], [0, 3], [0, 3]);
+  assert.equal(isWin(won), true);
+  assert.equal(isWin(lost), false);
+  const days = (...list: [number, Orbs][]) => list.map(([puzzle, orbs]) => ({ userId: 'a', puzzle, orbs }));
+  assert.equal(winStreak(days([20270101, won], [20261230, won], [20261231, won], [20261229, lost]), 20270101), 3, 'across a year, any order');
+  assert.equal(winStreak(days([20261231, won], [20261230, won]), 20270101), 2, 'today not played yet');
+  assert.equal(winStreak(days([20261230, won]), 20270101), 0, 'yesterday missed');
+  assert.equal(winStreak(days([20261231, won], [20261229, won]), 20261231), 1);
+  assert.equal(winStreak(days([20261231, lost], [20261230, won]), 20261231), 0);
 });

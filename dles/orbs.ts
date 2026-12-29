@@ -38,6 +38,26 @@ export function readOrbs(line: string): Orbs | null {
   return any && COLORS.every((k) => orbs[k][0] <= MAX && orbs[k][1] <= MAX) ? orbs : null;
 }
 
+/** Orbs that win a day: where the share text has its 🏆. */
+const TO_WIN = 6;
+export const isWin = (o: Orbs) => orbTotal(o) >= TO_WIN;
+
+const DAY = 86_400_000;
+const dayIndex = (puzzle: number) => Date.parse(`${dateOf(puzzle)}T00:00:00Z`) / DAY;
+
+/**
+ * Days won in a row, up to the last one played. A day lost or not played ends it; so does not having played
+ * since the day before yesterday (`today`: its puzzle number).
+ */
+export function winStreak(days: Played[], today: number): number {
+  const wins = new Map(days.map((d) => [dayIndex(d.puzzle), isWin(d.orbs)]));
+  const last = Math.max(...wins.keys());
+  if (last < dayIndex(today) - 1) return 0;
+  let n = 0;
+  while (wins.get(last - n)) n++;
+  return n;
+}
+
 export const orbTotal = (o: Orbs) => COLORS.reduce((n, k) => n + o[k][0], 0);
 export const heartTotal = (o: Orbs) => COLORS.reduce((n, k) => n + o[k][1], 0);
 

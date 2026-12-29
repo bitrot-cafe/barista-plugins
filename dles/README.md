@@ -1,7 +1,7 @@
 # dles
 
 Reads the daily -dle score posts in a channel, records each player's results, posts yesterday's rankings
-every morning, and keeps running stats per game: average, best day and days won.
+every morning, and keeps running stats per game: average, best day and days on top (the best score of the channel, ties included).
 
 Games: Krillion, Boreen (each country edition, 🇺🇸 Boreen and so on, is ranked on its own) and Daily Orbs. A post
 can hold several games:
@@ -36,7 +36,7 @@ The bot needs Send messages, Embed links and Read message history in the channel
 
 ## How it works
 
-- A post is read **2 minutes after it's sent**: edits until then count, a post deleted by then doesn't. Then
+- A post is read **30 seconds after it's sent**: edits until then count, a post deleted by then doesn't. Then
   the bot replies (without a ping): "Recorded Boreen 🇺🇸 #25 @ 485 miles & Krillion #160 @ 415".
 - A player's **first post per puzzle** counts; a later one gets "… was already recorded".
 - Each morning at `post_time`, the bot posts yesterday's ranking per game (🏆 on the winners, ties all win)
@@ -45,16 +45,16 @@ The bot needs Send messages, Embed links and Read message history in the channel
 
 ## Daily Orbs
 
-The score is the orbs won (12 is perfect); equal orbs are a tie, whatever the hearts. It's read from the share
+The score is the orbs won (12 is perfect, 6 win the day: the 🏆 in the share text); equal orbs are a tie, whatever the hearts. It's read from the share
 **text**: a post with only the image isn't recorded. The text doesn't name the day's four categories, so the
 bot asks dailyorbs.com for the lineup, once per day played, and keeps only the names. That's the address their own
 page uses, not a documented API: if it stops answering, scores are still recorded and categories go by color.
 
 ## Commands
 
-- `!dles stats [game] [@user]`: average, best day and days won (default: you, every game).
-- `!dles top [game]`: days won, best averages, best days.
-- `!dles orbs [@user]`: Daily Orbs by category: best and worst, and how each sequel in a series went.
+- `!dles stats [game] [@user]`: average, best day and days on top (default: you, every game).
+- `!dles top [game]`: days on top, best averages, best days.
+- `!dles orbs [@user]`: Daily Orbs: days won and lost, win streak, best and worst categories, and how each sequel in a series went.
 - `!dles today`, `!dles yesterday`: the rankings so far.
 - `!dles remove <@user> <game> <puzzle>` (Manage messages): delete a bad record. Daily Orbs' puzzle is its
   date, `2026-12-29`.

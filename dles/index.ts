@@ -1,17 +1,17 @@
 // dles: reads the daily -dle score posts in a channel, records each player's results, posts yesterday's
-// rankings every morning, and keeps running stats (average, best day, days won) per game.
+// rankings every morning, and keeps running stats (average, best day, days on top) per game.
 //
-// A post is read 2 minutes after it's sent (a job per post): edits until then count, a post deleted by then
+// A post is read 30 seconds after it's sent (a job per post): edits until then count, a post deleted by then
 // doesn't. A player's first post per puzzle counts. The daily post is a cron job per guild, scheduled when a
 // result is recorded (and at setup), so a changed post time applies from the next post in the channel.
 import type { Client, Message } from '@fluxerjs/core';
 import type { BotAPI, Command, CommandContext, Job, PluginFactory } from 'bitbot';
 import { gameOf, labelOf, parse, puzzleArg, showPuzzle, showScore, type Result } from './games.js';
 import { lineups } from './lineup.js';
-import { categoryBest, COLORS, heartTotal, ORB, type Played, type SeriesStats, seriesStats, shortDate } from './orbs.js';
+import { categoryBest, COLORS, heartTotal, isWin, numberOf, ORB, type Played, type SeriesStats, seriesStats, shortDate, winStreak } from './orbs.js';
 import { dateIn, dayBefore, gamesIn, playerStats, puzzlesOn, ranking, recordKey, toRecs, type Rec, type Stored } from './stats.js';
 
-const EDIT_WINDOW = 2 * 60_000;
+const EDIT_WINDOW = 30_000;
 const MEDALS = ['🥇', '🥈', '🥉'];
 const TIME = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
@@ -104,14 +104,14 @@ const plugin: PluginFactory = (bot) => {
     return lines.join('\n');
   }
 
-  /** The running leaders of a game, one line: most days won, best average (with enough days). */
+  /** The running leaders of a game, one line: most days on top, best average (with enough days). */
   async function leadersText(recs: Rec[], game: string, minDays: number, name: (id: string) => Promise<string>) {
     const stats = playerStats(recs, game);
     const low = gameOf(game)?.better === 'low';
     const wins = [...stats].sort((a, b) => b.won - a.won)[0];
     const ranked = stats.filter((s) => s.days >= minDays).sort((a, b) => (low ? a.average - b.average : b.average - a.average));
     const parts: string[] = [];
-    if (wins?.won) parts.push(`Most days won: ${await name(wins.userId)} (${wins.won})`);
+    if (wins?.won) parts.push(`Most days on top: ${await name(wins.userId)} (${wins.won})`);
     if (ranked[0]) parts.push(`Best average: ${await name(ranked[0].userId)} (${fmt(ranked[0].average)}, ${ranked[0].days} days)`);
     return parts.join(' · ');
   }
@@ -220,7 +220,7 @@ const plugin: PluginFactory = (bot) => {
       return lost ? ` (${lost} heart${lost === 1 ? '' : 's'} lost)` : '';
     };
     const parts: string[] = [];
-    if (recorded.length) parts.push(`Recorded ${recorded.map((r) => `${show(r)} @ ${showScore(r.game, r.score)}${hearts(r)}`).join(' & ')}.`);
+    if (recorded.length) parts.push(`Recorded ${recorded.map((r) => `${show(r)} @ ${showScore(r.game, r.score)}${r.orbs && isWin(r.orbs) ? ' 🏆' : ''}${hearts(r)}`).join(' & ')}.`);
     for (const { r, score } of already) parts.push(`${show(r)} was already recorded (${showScore(r.game, score)}).`);
     const content = parts.join(' ');
     try {
@@ -255,7 +255,7 @@ const plugin: PluginFactory = (bot) => {
 
   const stats: Command = {
     name: 'stats',
-    description: "A player's average, best day and days won, per game.",
+    description: "A player's average, best day and days on top, per game.",
     usage: '[game] [@user]',
     botPermissions: ['EmbedLinks'],
     run: async (ctx) => {
@@ -271,7 +271,7 @@ const plugin: PluginFactory = (bot) => {
         if (!mine) continue;
         fields.push({
           name: labelOf(key),
-          value: `Average ${fmt(mine.average)} over ${mine.days} day${mine.days === 1 ? '' : 's'}\nBest: ${showScore(key, mine.best.score)} (${showPuzzle(key, mine.best.puzzle)})\nDays won: ${mine.won}`,
+          value: `Average ${fmt(mine.average)} over ${mine.days} day${mine.days === 1 ? '' : 's'}\nBest: ${showScore(key, mine.best.score)} (${showPuzzle(key, mine.best.puzzle)})\nDays on top: ${mine.won}`,
           inline: true,
         });
       }
@@ -282,7 +282,7 @@ const plugin: PluginFactory = (bot) => {
 
   const top: Command = {
     name: 'top',
-    description: 'The standings: days won, best averages and best days.',
+    description: 'The standings: days on top, best averages and best days.',
     usage: '[game]',
     botPermissions: ['EmbedLinks'],
     run: async (ctx) => {
@@ -306,7 +306,7 @@ const plugin: PluginFactory = (bot) => {
           new EmbedBuilder()
             .setTitle(labelOf(key))
             .addFields(
-              { name: 'Days won', value: await list([...all].sort((a, b) => b.won - a.won).filter((s) => s.won), (s) => `${s.won}`), inline: true },
+              { name: 'Days on top', value: await list([...all].sort((a, b) => b.won - a.won).filter((s) => s.won), (s) => `${s.won}`), inline: true },
               {
                 name: `Average (${minDays}+ days)`,
                 value: await list(all.filter((s) => s.days >= minDays).sort((a, b) => byAvg(a.average, b.average)), (s) => `${fmt(s.average)} (${s.days})`),
@@ -326,7 +326,7 @@ const plugin: PluginFactory = (bot) => {
 
   const orbs: Command = {
     name: 'orbs',
-    description: "A player's Daily Orbs by category: best and worst, and how each sequel went.",
+    description: "A player's Daily Orbs: days won and lost, best and worst categories, and how each sequel went.",
     usage: '[@user]',
     botPermissions: ['EmbedLinks'],
     run: async (ctx) => {
@@ -340,13 +340,15 @@ const plugin: PluginFactory = (bot) => {
       const known = await orbsLineups.all(days.map((d) => d.puzzle));
       const series = seriesStats(days, known);
       const n = days.length;
+      const won = days.filter((d) => isWin(d.orbs)).length;
+      const streak = winStreak(days, numberOf(dateIn(Date.now(), cfg.timezone(ctx.guildId!))));
       const perfect = days.filter((d) => COLORS.every((c) => d.orbs[c][0] === 3)).length;
       const byColor = COLORS.map((c) => `${ORB[c]} ${fmt(days.reduce((sum, d) => sum + d.orbs[c][0], 0) / n)}`).join(' · ');
       const hearts = days.reduce((sum, d) => sum + heartTotal(d.orbs), 0) / n;
       const embed = new EmbedBuilder()
         .setTitle(`${player}'s Daily Orbs`)
         .setDescription(
-          `${n} day${n === 1 ? '' : 's'} · ${perfect} perfect · ${fmt(hearts)} heart${hearts === 1 ? '' : 's'} lost a day\nAverage orbs by color: ${byColor}`,
+          `${n} day${n === 1 ? '' : 's'} · ${won} won, ${n - won} lost${streak > 1 ? ` (${streak} in a row)` : ''} · ${perfect} perfect · ${fmt(hearts)} heart${hearts === 1 ? '' : 's'} lost a day\nAverage orbs by color: ${byColor}`,
         );
       const line = (s: SeriesStats) =>
         `**${s.name}**: ${fmt(s.orbs)}/3 orbs, ${fmt(s.hearts)} heart${s.hearts === 1 ? '' : 's'} lost${s.plays.length > 1 ? ` (${s.plays.length} times)` : ''}`;
