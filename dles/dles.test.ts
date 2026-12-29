@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import * as fluxer from '@fluxerjs/core';
+import factory from './index.js';
 import { labelOf, parse, puzzleArg, showPuzzle, showScore } from './games.js';
 import { lineups } from './lineup.js';
 import { categoryBest, isWin, type Orbs, readLineup, seriesStats, shortDate, winStreak } from './orbs.js';
@@ -200,4 +202,61 @@ test('orbs: 6 win the day; the streak ends at a loss, a missed day, or not playi
   assert.equal(winStreak(days([20261230, won]), 20270101), 0, 'yesterday missed');
   assert.equal(winStreak(days([20261231, won], [20261229, won]), 20261231), 1);
   assert.equal(winStreak(days([20261231, lost], [20261230, won]), 20261231), 0);
+});
+
+test('remove: a mention, an ID or a plain name; boreen for the one edition posted; says what it could not read', async () => {
+  const G = '700000000000000001';
+  const TEST = '700000000000000011';
+  const OTHER = '700000000000000012';
+  const rows = new Map<string, unknown>();
+  const store = (user = '') => ({
+    get: async (key: string) => rows.get(`${user}|${key}`) ?? null,
+    delete: async (key: string) => rows.delete(`${user}|${key}`),
+    list: async (prefix: string) =>
+      [...rows].filter(([k]) => k.startsWith(`${user}|${prefix}`)).map(([k, value]) => ({ key: k.slice(user.length + 1), value })),
+    listUsers: async (prefix: string) =>
+      [...rows].map(([k, value]) => ({ userId: k.split('|')[0], key: k.split('|')[1], value })).filter((r) => r.key.startsWith(prefix)),
+    guild: () => store(),
+    user: (id: string) => store(id),
+  });
+  const bot = { fluxer, store: store(), config: { get: () => undefined }, log: { warn() {}, info() {} }, jobs: {} };
+  const plugin = await factory(bot as never);
+  const command = plugin.commands[0].subcommands!.find((c) => c.name === 'remove')!;
+  const names: Record<string, string> = { [TEST]: 'Test', [OTHER]: 'Two Words' };
+  const member = (id: string) => ({ id, displayName: names[id], nick: null, user: { id, username: names[id], globalName: null } });
+  const guild = { id: G, members: { get: member, resolve: async (id: string) => member(id), fetch: async (id: string) => member(id) } };
+  const client = {
+    guilds: { get: () => guild, resolve: async () => guild },
+    users: { get: (id: string) => member(id).user, resolve: async (id: string) => member(id).user },
+  };
+  const run = async (text: string) => {
+    const said: string[] = [];
+    const ctx = {
+      args: text.split(/\s+/),
+      guildId: G,
+      client,
+      guild: async () => guild,
+      usage: async () => void said.push('usage'),
+      reply: async (t: string) => void said.push(t),
+      confirm: async () => true,
+    };
+    await command.run!(ctx as never);
+    return said.join();
+  };
+  const post = (user: string, game: string, puzzle: number) => rows.set(`${user}|${recordKey(game, puzzle)}`, { score: 70, messageId: '1', at: 0 });
+  for (const who of ['@Test', 'test', `<@${TEST}>`, TEST]) {
+    for (const game of ['boreen', 'boreen-us']) {
+      post(TEST, 'boreen-us', 32);
+      assert.match(await run(`${who} ${game} 32`), /^Deleted Test's Boreen .* #32 \(70 miles\)/, `${who} ${game}`);
+      assert.equal(rows.size, 0);
+    }
+  }
+  post(OTHER, 'boreen-us', 32);
+  post(OTHER, 'boreen-gb', 32);
+  assert.match(await run('@Two Words boreen 32'), /more than one edition: use `boreen-us` or `boreen-gb`/);
+  assert.match(await run('@Two Words boreen 31'), /no result for Boreen #31/);
+  assert.match(await run('@Nobody boreen 32'), /can't tell who that is/);
+  assert.match(await run('@Test borin 32'), /don't know the game `borin`/);
+  assert.match(await run('@Test orbs 32'), /its date/);
+  assert.equal(await run('@Test 32'), 'usage');
 });

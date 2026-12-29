@@ -6,7 +6,7 @@
 // result is recorded (and at setup), so a changed post time applies from the next post in the channel.
 import type { Client, Message } from '@fluxerjs/core';
 import type { BotAPI, Command, CommandContext, Job, PluginFactory } from 'bitbot';
-import { gameOf, labelOf, parse, puzzleArg, showPuzzle, showScore, type Result } from './games.js';
+import { GAMES, gameOf, labelOf, parse, puzzleArg, showPuzzle, showScore, type Result } from './games.js';
 import { lineups } from './lineup.js';
 import { categoryBest, COLORS, heartTotal, isWin, numberOf, ORB, type Played, type SeriesStats, seriesStats, shortDate, winStreak } from './orbs.js';
 import { dateIn, dayBefore, gamesIn, playerStats, puzzlesOn, ranking, recordKey, toRecs, type Rec, type Stored } from './stats.js';
@@ -384,18 +384,42 @@ const plugin: PluginFactory = (bot) => {
     return out;
   }
 
+  /** A mention, an ID, or the name of someone with results here (a copied `@Name` arrives as plain text). */
+  async function playerCalled(ctx: CommandContext, text: string): Promise<string | null> {
+    const id = parseUserMention(text) ?? (/^\d{15,}$/.test(text) ? text : null);
+    if (id) return id;
+    const wanted = text.replace(/^@/, '').toLowerCase();
+    const name = namer(ctx.client, ctx.guildId!);
+    const found = [];
+    for (const userId of new Set((await recsOf(ctx.guildId!)).map((r) => r.userId)))
+      if ((await name(userId)).toLowerCase() === wanted) found.push(userId);
+    return found.length === 1 ? found[0] : null; // two with one name: they have to be mentioned
+  }
+
   const remove: Command = {
     name: 'remove',
     description: 'Delete a recorded result (a bad read, a wrong post).',
     usage: '<@user> <game> <puzzle>',
     userPermissions: ['ManageMessages'],
     run: async (ctx) => {
-      const [who, typed, number] = ctx.args;
-      const game = typed?.toLowerCase();
-      const userId = who ? (parseUserMention(who) ?? (/^\d{15,}$/.test(who) ? who : null)) : null;
-      const puzzle = game && number ? puzzleArg(game, number) : Number.NaN;
-      if (!userId || !game || !Number.isInteger(puzzle)) return ctx.usage();
+      // The last two are the game and puzzle; a name before them may have spaces.
+      const who = ctx.args.slice(0, -2).join(' ');
+      const [typed, number] = ctx.args.slice(-2);
+      if (!who || !typed || !number) return ctx.usage();
+      let game = typed.toLowerCase();
+      if (!gameOf(game)) return ctx.reply(`I don't know the game \`${typed.replace(/`/g, '')}\`. Try ${GAMES.map((g) => `\`${g.id}\``).join(', ')}.`);
+      const puzzle = puzzleArg(game, number);
+      if (!Number.isInteger(puzzle)) return ctx.reply(`The puzzle is ${gameOf(game)?.dated ? 'its date, like `2026-12-29`' : 'its number, like `32`'}.`);
+      const userId = await playerCalled(ctx, who);
+      if (!userId) return ctx.reply("I can't tell who that is. Mention them (pick them from the list as you type), or use their ID.");
       const store = bot.store.guild(ctx.guildId!).user(userId);
+      // `boreen` means the edition they posted, when there's only one for that puzzle.
+      if (game === gameOf(game)?.id && !(await store.get(recordKey(game, puzzle)))) {
+        const end = recordKey('', puzzle).slice(2); // ":000025"
+        const posted = (await store.list(`r:${game}-`)).filter((e) => e.key.endsWith(end)).map((e) => e.key.split(':')[1]);
+        if (posted.length > 1) return ctx.reply(`They posted more than one edition: use ${posted.map((g) => `\`${g}\``).join(' or ')}.`);
+        game = posted[0] ?? game;
+      }
       const key = recordKey(game, puzzle);
       const prior = await store.get<Stored>(key);
       const name = await namer(ctx.client, ctx.guildId!)(userId);

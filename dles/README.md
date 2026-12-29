@@ -57,7 +57,8 @@ page uses, not a documented API: if it stops answering, scores are still recorde
 - `!dles orbs [@user]`: Daily Orbs: days won and lost, win streak, best and worst categories, and how each sequel in a series went.
 - `!dles today`, `!dles yesterday`: the rankings so far.
 - `!dles remove <@user> <game> <puzzle>` (Manage messages): delete a bad record. Daily Orbs' puzzle is its
-  date, `2026-12-29`.
+  date, `2026-12-29`. `boreen` finds the edition they posted. Their name works too, if they have
+  results here.
 
 `game` is `krillion`, `orbs`, `boreen` (every edition) or one edition, like `boreen-us`.
 

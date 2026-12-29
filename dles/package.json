@@ -1,6 +1,6 @@
 {
   "name": "bitbot-plugin-dles",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "private": true,
   "type": "module",
   "description": "Records the daily -dle score posts in a channel, posts yesterday's rankings every morning, and keeps running stats.",
