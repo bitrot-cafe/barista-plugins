@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { labelOf, parse, showScore } from './games.js';
+import { labelOf, parse, puzzleArg, showPuzzle, showScore } from './games.js';
+import { lineups } from './lineup.js';
+import { categoryBest, type Orbs, readLineup, seriesStats, shortDate } from './orbs.js';
 import { dateIn, dayBefore, playerStats, puzzlesOn, ranking, recordKey, toRecs, type Rec } from './stats.js';
 
 const EXAMPLE = `Krillion #160 🦐
@@ -68,4 +70,121 @@ test('stored keys round-trip', () => {
   assert.deepEqual(toRecs([{ userId: 'u', key: 'r:boreen-us:000025', value: { score: 485, messageId: 'm', at: 1 } }]), [
     { userId: 'u', game: 'boreen-us', puzzle: 25, score: 485, at: 1 },
   ]);
+});
+
+// ---- Daily Orbs ----
+
+const ORBS = `DailyOrbs December 29 2026
+https://dailyorbs.com/2026-12-29?utm_source=share
+🟠🧡🟠🧡🟠🟢🟢💚🟢🏆💙🔵🔵💙🔵💜🟣💜💜`;
+const o = (orange: [number, number], green: [number, number], blue: [number, number], purple: [number, number]): Orbs => ({ orange, green, blue, purple });
+
+test('orbs: the example, on its own and in a post with other games', () => {
+  const day = { game: 'orbs', puzzle: 20261229, score: 10, orbs: o([3, 2], [3, 1], [3, 2], [1, 3]) };
+  assert.deepEqual(parse(ORBS), [day]);
+  assert.deepEqual(parse(`${EXAMPLE}\n\n${ORBS}`).map((r) => r.game), ['krillion', 'boreen-us', 'orbs']);
+  assert.equal(showScore('orbs', 10), '10 orbs');
+  assert.equal(showScore('orbs', 1), '1 orb');
+  assert.equal(recordKey('orbs', 20261229), 'r:orbs:20261229');
+  assert.deepEqual(toRecs([{ userId: 'u', key: 'r:orbs:20261229', value: { score: 10, messageId: 'm', at: 1, orbs: day.orbs } }])[0].orbs, day.orbs);
+});
+
+test('orbs: a lost day, spaces and variation selectors; not a date, no emoji, or too many: nothing', () => {
+  const day = (line: string, date = 'December 29 2026') => parse(`Daily Orbs ${date}\n\n${line}`);
+  assert.deepEqual(day('🧡🧡🧡 💚💚💚 💙💙💙 💜💜💜')[0], { game: 'orbs', puzzle: 20261229, score: 0, orbs: o([0, 3], [0, 3], [0, 3], [0, 3]) });
+  assert.equal(day('🟠\u{FE0F}🟢')[0].score, 2);
+  assert.deepEqual(day('🟠🟠🟠🟠'), []);
+  assert.deepEqual(day('🟠 nice'), []);
+  assert.deepEqual(day('🏆'), []);
+  assert.deepEqual(day('🟠', 'February 30 2026'), []);
+  assert.deepEqual(day('🟠', 'Smarch 1 2026'), []);
+  assert.deepEqual(parse('DailyOrbs December 29 2026\nhttps://dailyorbs.com/2026-12-29'), [], 'nothing played');
+});
+
+test('puzzles shown and typed: numbers, or dates for Daily Orbs', () => {
+  assert.equal(showPuzzle('krillion', 160), '#160');
+  assert.equal(shortDate(20261229, Date.UTC(2026, 11, 30)), 'Dec 29');
+  assert.equal(shortDate(20261229, Date.UTC(2027, 0, 2)), 'Dec 29, 2026');
+  assert.equal(puzzleArg('krillion', '#160'), 160);
+  assert.equal(puzzleArg('orbs', '2026-12-29'), 20261229);
+  assert.ok(Number.isNaN(puzzleArg('orbs', '29')));
+  assert.ok(Number.isNaN(puzzleArg('krillion', 'x')));
+});
+
+/** The site's answer, as it looks (cut down). */
+const answer = (date: string, orange: object) => ({
+  dateKey: date,
+  puzzles: {
+    orange,
+    green: { id: 'house-style-ii', title: 'House Style II', series: { id: 'house-style', edition: 2 } },
+    blue: { id: 'coast-check', title: 'Coast Check', series: { id: 'coast-check', edition: 1 } },
+    purple: { id: 'decathlon', title: 'Decathlon', pairs: ['an answer'] }, // not in a series
+  },
+});
+const readings = (edition: number, roman: string) => ({ id: `r-${edition}`, title: `Readings Material${roman}`, series: { id: 'readings-material', edition } });
+
+test('lineup: series, edition and name; only names kept; an unexpected answer is refused', () => {
+  const l = readLineup(answer('2026-12-29', readings(3, ' III')), '2026-12-29')!;
+  assert.deepEqual(l.orange, { title: 'Readings Material III', series: 'readings-material', edition: 3, name: 'Readings Material' });
+  assert.deepEqual(l.purple, { title: 'Decathlon', series: 'decathlon', edition: 1, name: 'Decathlon' });
+  assert.equal(readLineup(answer('2026-12-28', readings(1, '')), '2026-12-29'), null, 'another day');
+  assert.equal(readLineup({ error: 'no' }, '2026-12-29'), null);
+  assert.equal(readLineup(null, '2026-12-29'), null);
+  assert.equal(readLineup(answer('2026-12-29', { title: 5 }), '2026-12-29'), null);
+  assert.equal(readLineup(answer('2026-12-29', { id: 'x', title: '**[x](y)** @everyone' }), '2026-12-29')!.orange.title, 'x(y) everyone');
+});
+
+test('category stats: series across sequels, best first; a day without a lineup is left out; ties in a category', () => {
+  const known = new Map([
+    [20261201, readLineup(answer('2026-12-01', readings(2, ' II')), '2026-12-01')!],
+    [20261229, readLineup(answer('2026-12-29', readings(3, ' III')), '2026-12-29')!],
+  ]);
+  const days = [
+    { userId: 'a', puzzle: 20261229, orbs: o([3, 0], [1, 3], [3, 1], [0, 3]) },
+    { userId: 'a', puzzle: 20261201, orbs: o([1, 3], [2, 3], [3, 0], [0, 3]) },
+    { userId: 'a', puzzle: 20261230, orbs: o([3, 0], [3, 0], [3, 0], [3, 0]) },
+  ];
+  const s = seriesStats(days, known);
+  assert.deepEqual(s.map((x) => [x.name, x.orbs, x.hearts]), [['Coast Check', 3, 0.5], ['Readings Material', 2, 1.5], ['House Style', 1.5, 3], ['Decathlon', 0, 3]]);
+  assert.deepEqual(s[1].plays.map((p) => [p.edition, p.orbs]), [[2, 1], [3, 3]]);
+  const best = categoryBest([days[0], { userId: 'b', puzzle: 20261229, orbs: o([3, 2], [2, 0], [0, 3], [0, 3]) }]);
+  assert.deepEqual(best.orange, { orbs: 3, userIds: ['a', 'b'] }, 'hearts don’t break a tie');
+  assert.deepEqual(best.green.userIds, ['b']);
+  assert.deepEqual(best.purple, { orbs: 0, userIds: [] });
+});
+
+test('lineups: asked once per day and kept; a failure is told once and not retried at once; impossible dates never asked', async () => {
+  const kept = new Map<string, unknown>();
+  const warnings: string[] = [];
+  const bot = {
+    signal: new AbortController().signal,
+    log: { warn: (t: string) => warnings.push(t) },
+    store: {
+      get: async (k: string) => kept.get(k),
+      set: async (k: string, v: unknown) => void kept.set(k, v),
+      list: async (p: string) => [...kept].filter(([k]) => k.startsWith(p)).map(([key, value]) => ({ key, value })),
+    },
+  } as never;
+  const asked: string[] = [];
+  let down = false;
+  const get = lineups(bot, (async (url: string) => {
+    const date = new URL(url).searchParams.get('date')!;
+    asked.push(date);
+    return down ? new Response('no', { status: 500 }) : Response.json(answer(date, readings(3, ' III')));
+  }) as never);
+  const [x, y] = await Promise.all([get.get(20261220), get.get(20261220)]);
+  assert.equal(x!.orange.edition, 3);
+  assert.deepEqual(x, y);
+  await get.get(20261220);
+  assert.deepEqual(asked, ['2026-12-20'], 'once');
+  assert.ok(!JSON.stringify([...kept.values()]).includes('an answer'), 'no answers stored');
+  down = true;
+  assert.equal(await get.get(20261221), null);
+  assert.equal(await get.get(20261221), null);
+  assert.equal(await get.get(20261222), null);
+  assert.equal(await get.get(20250101), null);
+  assert.equal(await get.get(20990101), null);
+  assert.deepEqual(asked, ['2026-12-20', '2026-12-21', '2026-12-22']);
+  assert.equal(warnings.length, 1);
+  assert.deepEqual([...(await get.all([20261220, 20261221])).keys()], [20261220]);
 });

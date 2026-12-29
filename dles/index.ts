@@ -6,7 +6,9 @@
 // result is recorded (and at setup), so a changed post time applies from the next post in the channel.
 import type { Client, Message } from '@fluxerjs/core';
 import type { BotAPI, Command, CommandContext, Job, PluginFactory } from 'bitbot';
-import { gameOf, labelOf, parse, showScore, type Result } from './games.js';
+import { gameOf, labelOf, parse, puzzleArg, showPuzzle, showScore, type Result } from './games.js';
+import { lineups } from './lineup.js';
+import { categoryBest, COLORS, heartTotal, ORB, type Played, type SeriesStats, seriesStats, shortDate } from './orbs.js';
 import { dateIn, dayBefore, gamesIn, playerStats, puzzlesOn, ranking, recordKey, toRecs, type Rec, type Stored } from './stats.js';
 
 const EDIT_WINDOW = 2 * 60_000;
@@ -29,6 +31,7 @@ const plugin: PluginFactory = (bot) => {
     postChannel: (g: string) => bot.config.get<string>('post_channel_id', g) || cfg.channel(g),
     timezone: (g: string) => bot.config.get<string>('timezone', g) ?? 'America/New_York',
     minDays: (g: string) => bot.config.get<number>('min_days', g) ?? 5,
+    orbsCategories: (g: string) => bot.config.get<boolean>('orbs_categories', g) ?? true,
     postTime: (g: string) => {
       const value = bot.config.get<string>('post_time', g) ?? '08:00';
       if (TIME.test(value)) return value;
@@ -36,6 +39,9 @@ const plugin: PluginFactory = (bot) => {
       return '08:00';
     },
   };
+
+  /** Daily Orbs' category names, by day. */
+  const orbsLineups = lineups(bot);
 
   /** Every recorded result in a guild. */
   const recsOf = async (g: string): Promise<Rec[]> => toRecs(await bot.store.guild(g).listUsers<Stored>('r:'));
@@ -112,15 +118,39 @@ const plugin: PluginFactory = (bot) => {
 
   const fmt = (n: number) => (Math.round(n * 10) / 10).toLocaleString('en-US');
 
+  /** The Daily Orbs results, with their orbs by color. */
+  const orbsDays = (recs: Rec[]): Played[] =>
+    recs.flatMap((r) => (r.game === 'orbs' && r.orbs ? [{ userId: r.userId, puzzle: r.puzzle, orbs: r.orbs }] : []));
+
+  /** Who did best in each Daily Orbs category of a day, a line each (just the color if its name isn't known). */
+  async function categoriesText(days: Played[], puzzle: number, name: (id: string) => Promise<string>) {
+    if (!days.length) return '';
+    const lineup = await orbsLineups.get(puzzle);
+    const best = categoryBest(days);
+    const lines: string[] = [];
+    for (const color of COLORS) {
+      const { orbs, userIds } = best[color];
+      const names = await Promise.all(userIds.slice(0, 3).map(name));
+      const more = userIds.length > 3 ? ` and ${userIds.length - 3} more` : '';
+      const title = lineup ? ` **${lineup[color].title}**` : '';
+      lines.push(`${ORB[color]}${title}: ${userIds.length ? `${names.join(', ').slice(0, 120)}${more} (${orbs}/3)` : 'nobody got one'}`);
+    }
+    return lines.join('\n');
+  }
+
   /** Embeds for each game's puzzle of a day. */
   async function dayEmbeds(client: Client, g: string, recs: Rec[], puzzles: Map<string, number>, leaders: boolean) {
     const name = namer(client, g);
     const embeds = [];
     for (const game of [...puzzles.keys()].sort()) {
       const puzzle = puzzles.get(game)!;
-      const embed = new EmbedBuilder().setTitle(`${labelOf(game)} #${puzzle}`).setDescription(await rankingText(recs, game, puzzle, name));
+      const embed = new EmbedBuilder().setTitle(`${labelOf(game)} ${showPuzzle(game, puzzle)}`).setDescription(await rankingText(recs, game, puzzle, name));
       const footer = leaders ? await leadersText(recs, game, cfg.minDays(g), name) : '';
       if (footer) embed.setFooter({ text: footer });
+      if (game === 'orbs' && cfg.orbsCategories(g)) {
+        const value = await categoriesText(orbsDays(recs.filter((r) => r.puzzle === puzzle)), puzzle, name);
+        if (value) embed.addFields({ name: 'Best by category', value });
+      }
       embeds.push(embed);
     }
     return embeds;
@@ -178,15 +208,19 @@ const plugin: PluginFactory = (bot) => {
         const prior = await store.get<Stored>(key);
         if (prior && prior.messageId !== p.messageId) already.push({ r, score: prior.score });
         else {
-          await store.set(key, { score: r.score, messageId: p.messageId, at: p.at });
+          await store.set(key, { score: r.score, messageId: p.messageId, at: p.at, ...(r.orbs ? { orbs: r.orbs } : {}) });
           recorded.push(r);
         }
       }
     });
 
-    const show = (r: Result) => `${labelOf(r.game)} #${r.puzzle}`;
+    const show = (r: Result) => `${labelOf(r.game)} ${showPuzzle(r.game, r.puzzle)}`;
+    const hearts = (r: Result) => {
+      const lost = r.orbs ? heartTotal(r.orbs) : 0;
+      return lost ? ` (${lost} heart${lost === 1 ? '' : 's'} lost)` : '';
+    };
     const parts: string[] = [];
-    if (recorded.length) parts.push(`Recorded ${recorded.map((r) => `${show(r)} @ ${showScore(r.game, r.score)}`).join(' & ')}.`);
+    if (recorded.length) parts.push(`Recorded ${recorded.map((r) => `${show(r)} @ ${showScore(r.game, r.score)}${hearts(r)}`).join(' & ')}.`);
     for (const { r, score } of already) parts.push(`${show(r)} was already recorded (${showScore(r.game, score)}).`);
     const content = parts.join(' ');
     try {
@@ -198,6 +232,8 @@ const plugin: PluginFactory = (bot) => {
         warnOnce('reply', "Couldn't reply in the dles channel", { error: (error as Error).message });
       });
     }
+    // Its categories' names, while the day is current (kept for the daily post and `orbs`).
+    for (const r of recorded) if (r.orbs) await orbsLineups.get(r.puzzle);
     await ensureDaily(p.guildId).catch((error) => bot.log.warn("Couldn't schedule the daily post", { error: String(error) }));
   }
 
@@ -235,7 +271,7 @@ const plugin: PluginFactory = (bot) => {
         if (!mine) continue;
         fields.push({
           name: labelOf(key),
-          value: `Average ${fmt(mine.average)} over ${mine.days} day${mine.days === 1 ? '' : 's'}\nBest: ${showScore(key, mine.best.score)} (#${mine.best.puzzle})\nDays won: ${mine.won}`,
+          value: `Average ${fmt(mine.average)} over ${mine.days} day${mine.days === 1 ? '' : 's'}\nBest: ${showScore(key, mine.best.score)} (${showPuzzle(key, mine.best.puzzle)})\nDays won: ${mine.won}`,
           inline: true,
         });
       }
@@ -278,7 +314,7 @@ const plugin: PluginFactory = (bot) => {
               },
               {
                 name: 'Best day',
-                value: await list([...all].sort((a, b) => byAvg(a.best.score, b.best.score)), (s) => `${showScore(key, s.best.score)} (#${s.best.puzzle})`),
+                value: await list([...all].sort((a, b) => byAvg(a.best.score, b.best.score)), (s) => `${showScore(key, s.best.score)} (${showPuzzle(key, s.best.puzzle)})`),
                 inline: true,
               },
             ),
@@ -288,22 +324,81 @@ const plugin: PluginFactory = (bot) => {
     },
   };
 
+  const orbs: Command = {
+    name: 'orbs',
+    description: "A player's Daily Orbs by category: best and worst, and how each sequel went.",
+    usage: '[@user]',
+    botPermissions: ['EmbedLinks'],
+    run: async (ctx) => {
+      const [who] = ctx.args;
+      const userId = who ? (parseUserMention(who) ?? (/^\d{15,}$/.test(who) ? who : null)) : ctx.user.id;
+      if (!userId) return ctx.usage();
+      const player = await namer(ctx.client, ctx.guildId!)(userId);
+      const days = orbsDays(await recsOf(ctx.guildId!)).filter((d) => d.userId === userId);
+      if (!days.length) return ctx.reply(`${player} has no Daily Orbs recorded.`);
+      await ctx.typing().catch(() => {});
+      const known = await orbsLineups.all(days.map((d) => d.puzzle));
+      const series = seriesStats(days, known);
+      const n = days.length;
+      const perfect = days.filter((d) => COLORS.every((c) => d.orbs[c][0] === 3)).length;
+      const byColor = COLORS.map((c) => `${ORB[c]} ${fmt(days.reduce((sum, d) => sum + d.orbs[c][0], 0) / n)}`).join(' · ');
+      const hearts = days.reduce((sum, d) => sum + heartTotal(d.orbs), 0) / n;
+      const embed = new EmbedBuilder()
+        .setTitle(`${player}'s Daily Orbs`)
+        .setDescription(
+          `${n} day${n === 1 ? '' : 's'} · ${perfect} perfect · ${fmt(hearts)} heart${hearts === 1 ? '' : 's'} lost a day\nAverage orbs by color: ${byColor}`,
+        );
+      const line = (s: SeriesStats) =>
+        `**${s.name}**: ${fmt(s.orbs)}/3 orbs, ${fmt(s.hearts)} heart${s.hearts === 1 ? '' : 's'} lost${s.plays.length > 1 ? ` (${s.plays.length} times)` : ''}`;
+      // Few enough: one list. Otherwise both ends of it.
+      if (series.length && series.length <= 8) embed.addFields({ name: 'Categories', value: fit(series.map(line)) });
+      else if (series.length)
+        embed.addFields(
+          { name: 'Best categories', value: fit(series.slice(0, 5).map(line)) },
+          { name: 'Worst categories', value: fit(series.slice(-3).reverse().map(line)) },
+        );
+      // The ones played most recently first.
+      const last = (s: SeriesStats) => s.plays.at(-1)!.puzzle;
+      const sequels = series.filter((s) => s.plays.length > 1).sort((a, b) => last(b) - last(a));
+      if (sequels.length)
+        embed.addFields({
+          name: 'Sequels',
+          value: fit(sequels.map((s) => `**${s.name}**: ${s.plays.map((p) => `#${p.edition} ${p.orbs}/3 (${shortDate(p.puzzle)})`).join(' → ')}`)),
+        });
+      const unknown = days.filter((d) => !known.has(d.puzzle)).length;
+      if (unknown) embed.setFooter({ text: `Categories unknown for ${unknown} day${unknown === 1 ? '' : 's'}.` });
+      return ctx.reply({ embeds: [embed] });
+    },
+  };
+
+  /** As many whole lines as an embed field holds. */
+  function fit(lines: string[]) {
+    let out = '';
+    for (const l of lines) {
+      const next = `${out}${out ? '\n' : ''}${l.slice(0, 1000)}`;
+      if (next.length > 1024) break;
+      out = next;
+    }
+    return out;
+  }
+
   const remove: Command = {
     name: 'remove',
     description: 'Delete a recorded result (a bad read, a wrong post).',
     usage: '<@user> <game> <puzzle>',
     userPermissions: ['ManageMessages'],
     run: async (ctx) => {
-      const [who, game, number] = ctx.args;
+      const [who, typed, number] = ctx.args;
+      const game = typed?.toLowerCase();
       const userId = who ? (parseUserMention(who) ?? (/^\d{15,}$/.test(who) ? who : null)) : null;
-      const puzzle = Number(number?.replace(/^#/, ''));
+      const puzzle = game && number ? puzzleArg(game, number) : Number.NaN;
       if (!userId || !game || !Number.isInteger(puzzle)) return ctx.usage();
       const store = bot.store.guild(ctx.guildId!).user(userId);
-      const key = recordKey(game.toLowerCase(), puzzle);
+      const key = recordKey(game, puzzle);
       const prior = await store.get<Stored>(key);
       const name = await namer(ctx.client, ctx.guildId!)(userId);
-      if (!prior) return ctx.reply(`${name} has no result for ${labelOf(game.toLowerCase())} #${puzzle}.`);
-      const what = `${name}'s ${labelOf(game.toLowerCase())} #${puzzle} (${showScore(game.toLowerCase(), prior.score)})`;
+      if (!prior) return ctx.reply(`${name} has no result for ${labelOf(game)} ${showPuzzle(game, puzzle)}.`);
+      const what = `${name}'s ${labelOf(game)} ${showPuzzle(game, puzzle)} (${showScore(game, prior.score)})`;
       if (!(await ctx.confirm(`Delete ${what}?`))) return;
       await store.delete(key);
       return ctx.reply(`Deleted ${what}.`);
@@ -317,6 +412,7 @@ const plugin: PluginFactory = (bot) => {
     subcommands: [
       stats,
       top,
+      orbs,
       { name: 'today', description: "Today's results so far.", botPermissions: ['EmbedLinks'], run: (ctx) => dayCommand(ctx, 'today') },
       { name: 'yesterday', description: "Yesterday's results.", botPermissions: ['EmbedLinks'], run: (ctx) => dayCommand(ctx, 'yesterday') },
       remove,

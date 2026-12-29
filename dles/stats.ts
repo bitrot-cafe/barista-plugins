@@ -1,9 +1,10 @@
 // Rankings and running stats, from the stored records. Pure: no bot, no storage.
 import { gameOf } from './games.js';
+import type { Orbs } from './orbs.js';
 
 /** A stored result: `r:<game>:<puzzle, 6 digits>` under the player, `{ score, messageId, at }`. */
-export type Stored = { score: number; messageId: string; at: number };
-export type Rec = { userId: string; game: string; puzzle: number; score: number; at: number };
+export type Stored = { score: number; messageId: string; at: number; orbs?: Orbs };
+export type Rec = { userId: string; game: string; puzzle: number; score: number; at: number; orbs?: Orbs };
 
 export const recordKey = (game: string, puzzle: number) => `r:${game}:${String(puzzle).padStart(6, '0')}`;
 
@@ -13,7 +14,7 @@ export function toRecs(rows: { userId: string; key: string; value: Stored }[]): 
   for (const { userId, key, value } of rows) {
     const m = /^r:(.+):(\d+)$/.exec(key);
     if (!m || typeof value?.score !== 'number') continue;
-    recs.push({ userId, game: m[1], puzzle: Number(m[2]), score: value.score, at: value.at });
+    recs.push({ userId, game: m[1], puzzle: Number(m[2]), score: value.score, at: value.at, ...(value.orbs ? { orbs: value.orbs } : {}) });
   }
   return recs;
 }
