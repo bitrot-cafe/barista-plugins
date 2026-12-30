@@ -8,7 +8,7 @@
     "noEmit": true,
     "verbatimModuleSyntax": true,
     "paths": {
-      "bitbot": ["../bitbot/src/plugin.ts"]
+      "barista": ["../barista/src/plugin.ts"]
     }
   },
   "include": ["*/**/*.ts"],

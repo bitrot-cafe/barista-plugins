@@ -1,7 +1,7 @@
 // !whoami [@user] — what the bot knows about you (or someone else): identity, bot roles,
 // and (in a guild) member info.
 import type { PermissionString } from '@fluxerjs/core';
-import type { Command, PluginFactory } from 'bitbot';
+import type { Command, PluginFactory } from 'barista';
 
 // Permissions worth calling out; the full list is long and mostly noise.
 const NOTABLE: PermissionString[] = [

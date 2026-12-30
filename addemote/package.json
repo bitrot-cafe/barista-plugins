@@ -1,15 +1,15 @@
 {
-  "name": "bitbot-plugin-addemote",
+  "name": "barista-plugin-addemote",
   "version": "0.5.0",
   "private": true,
   "type": "module",
   "description": "Search 7TV and add emotes to the guild, with compression, splitting for wide emotes, and a rename step.",
   "author": "UVClay",
-  "repository": "https://github.com/bitrot-cafe/bitbot-plugins",
+  "repository": "https://github.com/bitrot-cafe/barista-plugins",
   "dependencies": {
     "sharp": "^0.35.5"
   },
-  "bitbot": {
+  "barista": {
     "api": "0.7",
     "fluxer": "3",
     "id": "addemote",

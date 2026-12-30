@@ -1,7 +1,7 @@
 // The names of a day's Daily Orbs categories. They aren't in the share text, so they're read from the address the
 // site itself loads its lineup from (not a documented API: it may change, and everything works without it).
 // Asked once per day played; kept in the plugin's store, the same for every guild.
-import type { BotAPI } from 'bitbot';
+import type { BotAPI } from 'barista';
 import { dateOf, type Lineup, readLineup } from './orbs.js';
 
 const FIRST = 20260417; // the first day the site has
@@ -16,7 +16,7 @@ export function lineups(bot: BotAPI, fetcher: typeof fetch = fetch) {
     const date = dateOf(puzzle);
     try {
       const res = await fetcher(`https://api.dailyorbs.com/api/game-day?date=${date}`, {
-        headers: { accept: 'application/json', 'user-agent': 'bitbot-dles' },
+        headers: { accept: 'application/json', 'user-agent': 'barista-dles' },
         signal: AbortSignal.any([bot.signal, AbortSignal.timeout(10_000)]),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);

@@ -1,6 +1,6 @@
 // !addemote <search> [source]: search an emote site, pick one from a menu, upload it as a guild emoji.
 import sharp from 'sharp';
-import type { BotAPI, Command, CommandContext, Logger, PluginFactory } from 'bitbot';
+import type { BotAPI, Command, CommandContext, Logger, PluginFactory } from 'barista';
 
 // Filled in by the factory below (the bot passes its helpers in at load time).
 let bot: BotAPI;

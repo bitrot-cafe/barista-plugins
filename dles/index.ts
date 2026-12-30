@@ -5,7 +5,7 @@
 // doesn't. A player's first post per puzzle counts. The daily post is a cron job per guild, scheduled when a
 // result is recorded (and at setup), so a changed post time applies from the next post in the channel.
 import type { Client, Message } from '@fluxerjs/core';
-import type { BotAPI, Command, CommandContext, Job, PluginFactory } from 'bitbot';
+import type { BotAPI, Command, CommandContext, Job, PluginFactory } from 'barista';
 import { GAMES, gameOf, labelOf, parse, puzzleArg, showPuzzle, showScore, type Result } from './games.js';
 import { lineups } from './lineup.js';
 import { categoryBest, COLORS, heartTotal, isWin, numberOf, ORB, type Played, type SeriesStats, seriesStats, shortDate, winStreak } from './orbs.js';

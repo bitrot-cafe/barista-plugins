@@ -2,13 +2,13 @@
 // Losing the role (or leaving) disables the account, which also kills its open sessions and app
 // passwords; regaining it re-enables only accounts this plugin disabled. See sync.ts for the rules.
 import type { Client, Guild, GuildMember } from '@fluxerjs/core';
-import type { BotAPI, Command, Logger, PluginConfig, PluginFactory } from 'bitbot';
+import type { BotAPI, Command, Logger, PluginConfig, PluginFactory } from 'barista';
 import { NextcloudTarget, type AccessTarget } from './nextcloud.js';
 import { decide, maxSuspensions, memberListProblem, plan, type Verdict } from './sync.js';
 
 // ---- Config (declared settings: stored in the bot's database, editable with !admin config <bot.id>) ------
 
-// Declared in package.json ("bitbot.config"). Each can be pinned in config/<bot.id>.yaml (access-sync, unless
+// Declared in package.json ("barista.config"). Each can be pinned in config/<bot.id>.yaml (access-sync, unless
 // root gave the plugin another id), which wins
 // over the database. The app password is a secret: that file only. Connection settings apply after a
 // restart; the rest at once.
@@ -36,7 +36,7 @@ let target: AccessTarget | null = null;
 let timer: NodeJS.Timeout | undefined;
 let reconciling: Promise<Result> | null = null;
 // The bot can stop and start this plugin while it runs, calling the factory and setup again on this
-// module: the factory resets all of the above (see bitbot's README, "Soft stop").
+// module: the factory resets all of the above (see barista's README, "Soft stop").
 
 /** One change at a time per user, so an event and a reconcile can't interleave on the same account. */
 const queues = new Map<string, Promise<void>>();
