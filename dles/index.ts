@@ -401,6 +401,7 @@ const plugin: PluginFactory = (bot) => {
     description: 'Delete a recorded result (a bad read, a wrong post).',
     usage: '<@user> <game> <puzzle>',
     userPermissions: ['ManageMessages'],
+    botPermissions: ['EmbedLinks', 'AddReactions'],
     run: async (ctx) => {
       // The last two are the game and puzzle; a name before them may have spaces.
       const who = ctx.args.slice(0, -2).join(' ');
@@ -425,9 +426,12 @@ const plugin: PluginFactory = (bot) => {
       const name = await namer(ctx.client, ctx.guildId!)(userId);
       if (!prior) return ctx.reply(`${name} has no result for ${labelOf(game)} ${showPuzzle(game, puzzle)}.`);
       const what = `${name}'s ${labelOf(game)} ${showPuzzle(game, puzzle)} (${showScore(game, prior.score)})`;
-      if (!(await ctx.confirm(`Delete ${what}?`))) return;
+      // One message: the question, then what became of it.
+      const say = (title: string) => ({ embeds: [new EmbedBuilder().setTitle(title).setDescription(what)] });
+      const menu = ctx.menu();
+      if (!(await menu.confirm(say('Delete this result?')))) return;
       await store.delete(key);
-      return ctx.reply(`Deleted ${what}.`);
+      await menu.done(say('Result deleted'));
     },
   };
 

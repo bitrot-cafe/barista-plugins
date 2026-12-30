@@ -190,15 +190,23 @@ const plugin: PluginFactory = (bot) => {
   timer = undefined;
   reconciling = null;
   queues.clear();
+  const embed = (title: string, ...lines: string[]) => ({ embeds: [new fluxer.EmbedBuilder().setTitle(title).setDescription(lines.join('\n'))] });
+
   const syncCmd: Command = {
     name: 'sync',
     description: 'Run a reconcile now and report what it did.',
     run: async (ctx) => {
       const r = await reconcile('manual');
-      if (r.aborted) return ctx.reply(`Reconcile aborted, no changes made: ${r.aborted}`);
+      if (r.aborted) return ctx.reply(embed('Sync aborted', 'No changes made.', r.aborted));
       return ctx.reply(
-        `${cfg.dryRun ? '**Dry run.** ' : ''}Checked ${r.managed} ${target!.name} accounts against ${r.members} members: ` +
-          `${r.suspend} to disable, ${r.restore} to re-enable, ${r.adminDisabled} disabled by an admin (left alone).`,
+        embed(
+          cfg.dryRun ? 'Access sync (dry run)' : 'Access sync',
+          `Checked ${r.managed} ${target!.name} accounts against ${r.members} members.`,
+          '',
+          `To disable: ${r.suspend}`,
+          `To re-enable: ${r.restore}`,
+          `Disabled by an admin, left alone: ${r.adminDisabled}`,
+        ),
       );
     },
   };
@@ -211,7 +219,7 @@ const plugin: PluginFactory = (bot) => {
       const [arg] = ctx.args;
       const uid = arg ? (fluxer.parseUserMention(arg) ?? (/^\d+$/.test(arg) ? arg : null)) : null;
       if (!uid) return ctx.usage();
-      if (!target) return ctx.reply("Access sync hasn't started yet; try again in a moment.");
+      if (!target) return ctx.reply(embed("Access sync hasn't started yet", 'Try again in a moment.'));
       const guild = await centralGuild();
       const member = guild ? await guild.members.fetch(uid).catch(() => null) : null;
       const want = member ? hasRole(member) : false;
@@ -228,12 +236,14 @@ const plugin: PluginFactory = (bot) => {
         state = `couldn't read it: ${(error as Error).message}`;
       }
       return ctx.reply(
-        [
+        embed(
+          'Access check',
           `**${await username(uid)}** (\`${uid}\`)`,
+          '',
           `Central: ${member ? (want ? 'member, has the role' : 'member, no role') : 'not a member'}`,
           `${target.name}: ${state}`,
           `Sync would: ${next}${cfg.dryRun ? ' (dry run is on)' : ''}`,
-        ].join('\n'),
+        ),
       );
     },
   };
@@ -242,6 +252,7 @@ const plugin: PluginFactory = (bot) => {
     name: 'access',
     description: 'Nextcloud access sync (follows a Central guild role).',
     requiredRole: 'admin', // mounted as !admin access
+    botPermissions: ['EmbedLinks'],
     subcommands: [syncCmd, checkCmd],
   };
 

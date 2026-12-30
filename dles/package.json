@@ -1,6 +1,6 @@
 {
   "name": "barista-plugin-dles",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "private": true,
   "type": "module",
   "description": "Records the daily -dle score posts in a channel, posts yesterday's rankings every morning, and keeps running stats.",

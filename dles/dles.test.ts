@@ -256,7 +256,13 @@ test('remove: a mention, an ID or a plain name; boreen for the one edition poste
       guild: async () => guild,
       usage: async () => void said.push('usage'),
       reply: async (t: string) => void said.push(t),
-      confirm: async () => true,
+      menu: () => ({
+        confirm: async () => true,
+        done: async (m: { embeds: { data: { title: string; description: string } }[] }) => {
+          const { title, description } = m.embeds[0]!.data;
+          said.push(`${title}: ${description}`);
+        },
+      }),
     };
     await command.run!(ctx as never);
     return said.join();
@@ -265,7 +271,7 @@ test('remove: a mention, an ID or a plain name; boreen for the one edition poste
   for (const who of ['@Test', 'test', `<@${TEST}>`, TEST]) {
     for (const game of ['boreen', 'boreen-us']) {
       post(TEST, 'boreen-us', 32);
-      assert.match(await run(`${who} ${game} 32`), /^Deleted Test's Boreen .* #32 \(70 miles\)/, `${who} ${game}`);
+      assert.match(await run(`${who} ${game} 32`), /^Result deleted: Test's Boreen .* #32 \(70 miles\)/, `${who} ${game}`);
       assert.equal(rows.size, 0);
     }
   }
