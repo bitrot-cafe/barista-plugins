@@ -191,6 +191,24 @@ test('lineups: asked once per day and kept; a failure is told once and not retri
   assert.deepEqual([...(await get.all([20261220, 20261221])).keys()], [20261220]);
 });
 
+test('lineups: missing days are asked for together, at most 10 a call', async () => {
+  const bot = {
+    signal: new AbortController().signal,
+    log: { warn: () => {} },
+    store: { get: async () => undefined, set: async () => {}, list: async () => [] },
+  } as never;
+  let open = 0;
+  let most = 0;
+  const days = lineups(bot, (async () => {
+    most = Math.max(most, ++open);
+    await new Promise((r) => setTimeout(r, 10));
+    open--;
+    return new Response('no', { status: 500 });
+  }) as never);
+  await days.all(Array.from({ length: 15 }, (_, i) => 20261201 + i));
+  assert.equal(most, 10);
+});
+
 test('orbs: 6 win the day; the streak ends at a loss, a missed day, or not playing', () => {
   const won = o([3, 0], [3, 1], [0, 3], [0, 3]);
   const lost = o([3, 0], [2, 3], [0, 3], [0, 3]);

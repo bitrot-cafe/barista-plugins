@@ -48,15 +48,17 @@ export function lineups(bot: BotAPI, fetcher: typeof fetch = fetch) {
     return one;
   }
 
-  /** The lineups of these days. Missing ones are asked for one at a time, at most 10 per call. */
+  /** The lineups of these days. Missing ones are asked for together (a slow site costs one timeout, not ten), at most 10 per call. */
   async function all(puzzles: number[]): Promise<Map<number, Lineup>> {
     const kept = await bot.store.list<Lineup>('orbs:');
     const out = new Map(kept.map(({ key, value }) => [Number(key.slice(5)), value]));
     const missing = [...new Set(puzzles)].filter((p) => !out.has(p)).sort((a, b) => b - a);
-    for (const p of missing.slice(0, 10)) {
-      const lineup = await get(p);
-      if (lineup) out.set(p, lineup);
-    }
+    await Promise.all(
+      missing.slice(0, 10).map(async (p) => {
+        const lineup = await get(p);
+        if (lineup) out.set(p, lineup);
+      }),
+    );
     return out;
   }
 
