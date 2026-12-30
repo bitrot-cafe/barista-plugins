@@ -161,20 +161,21 @@ async function reconcileNow(trigger: string, target: AccessTarget): Promise<Resu
 
 // ---- Events ---------------------------------------------------------------------------------------
 
+// Each returns its promise, so a stop waits for a change being made.
 function listen() {
   client.on(fluxer.Events.GuildMemberUpdate, (old, member) => {
     if (member.guild.id !== cfg.guildId) return;
     const now = hasRole(member);
     if (old && hasRole(old) === now) return; // role unchanged (nickname etc.): nothing to do
-    syncUser(member.id, now, now ? 'role granted' : 'role removed', member.user.username);
+    return syncUser(member.id, now, now ? 'role granted' : 'role removed', member.user.username);
   });
   client.on(fluxer.Events.GuildMemberAdd, (member) => {
     if (member.guild.id !== cfg.guildId) return;
-    syncUser(member.id, hasRole(member), hasRole(member) ? 'joined with the role' : 'joined without the role', member.user.username);
+    return syncUser(member.id, hasRole(member), hasRole(member) ? 'joined with the role' : 'joined without the role', member.user.username);
   });
   client.on(fluxer.Events.GuildMemberRemove, (member) => {
     if (member.guild.id !== cfg.guildId) return;
-    syncUser(member.id, false, 'left the guild', member.user.username);
+    return syncUser(member.id, false, 'left the guild', member.user.username);
   });
 }
 

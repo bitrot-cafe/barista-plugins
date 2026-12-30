@@ -449,7 +449,7 @@ const plugin: PluginFactory = (bot) => {
     commands: [dles],
     jobs: { record, daily },
     setup: async ({ client }) => {
-      client.on(Events.MessageCreate, (message: Message) => void onPost(bot, message));
+      client.on(Events.MessageCreate, (message: Message) => onPost(bot, message));
       for (const guild of client.guilds.values())
         await ensureDaily(guild.id).catch((error) => bot.log.warn("Couldn't schedule the daily post", { guildId: guild.id, error: String(error) }));
     },
