@@ -482,6 +482,7 @@ async function onPost(bot: BotAPI, message: Message) {
       maxLate: 7 * 86_400_000,
       ifInterrupted: 'rerun',
       guildId: g,
+      userId: payload.userId, // deleted with their data (bot 0.13)
     })
     .catch((error) => bot.log.warn("Couldn't schedule reading a post", { error: String(error) }));
 }
