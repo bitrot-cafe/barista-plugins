@@ -1,13 +1,13 @@
 {
   "name": "barista-plugin-dles",
-  "version": "0.2.6",
+  "version": "0.2.7",
   "private": true,
   "type": "module",
   "description": "Records the daily -dle score posts in a channel, posts yesterday's rankings every morning, and keeps running stats.",
   "author": "UVClay",
   "repository": "https://github.com/bitrot-cafe/barista-plugins",
   "barista": {
-    "api": "0.8",
+    "api": "1.0",
     "fluxer": "3",
     "id": "dles",
     "title": "Dles",

@@ -42,9 +42,9 @@ standard usage line and the use isn't charged to the cooldown.
   installs only what root approved, with install scripts off (`"allowScripts"` lists the exceptions), and
   refuses git dependencies.
 - **Declare the bot API version and the fluxer.js versions** the plugin works with:
-  `"barista": { "api": "0.6", "fluxer": "3", ... }`. `api` is the bot's own major.minor (while the bot is on
-  0.x, plugins may need updating with any release); `fluxer` is a semver range, and required. Incompatible
-  plugins aren't loaded. See barista's README, "Plugin API versions".
+  `"barista": { "api": "1.0", "fluxer": "3", ... }`. `api` is the bot's own major.minor; `fluxer` is a semver
+  range. Both are required, and incompatible plugins aren't loaded. See
+  [Versions](https://barista.bitrot.cafe/docs/writing-plugins/#versions) in Barista's docs.
 - **Command names and ids must be unique** across every plugin the bot loads. If two plugins claim the
   same command, or share an id, the bot disables **both**, so the clash gets noticed.
 - **Never write into the plugin's own folder:** the bot resets repo clones on every start.

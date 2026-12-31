@@ -1,6 +1,6 @@
 {
   "name": "barista-plugin-addemote",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "private": true,
   "type": "module",
   "description": "Search 7TV and add emotes to the guild, with compression, splitting for wide emotes, and a rename step.",
@@ -10,7 +10,7 @@
     "sharp": "^0.35.5"
   },
   "barista": {
-    "api": "0.7",
+    "api": "1.0",
     "fluxer": "3",
     "id": "addemote",
     "title": "Add Emote"

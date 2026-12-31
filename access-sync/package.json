@@ -1,13 +1,13 @@
 {
   "name": "barista-plugin-access-sync",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "private": true,
   "type": "module",
   "description": "Disables Nextcloud accounts when the Central access role is lost, and re-enables them when it returns.",
   "author": "UVClay",
   "repository": "https://github.com/bitrot-cafe/barista-plugins",
   "barista": {
-    "api": "0.6",
+    "api": "1.0",
     "fluxer": "3",
     "id": "access-sync",
     "title": "Access Sync",
